@@ -186,10 +186,10 @@ final class Controller: ObservableObject {
             AudioOutputs.makeDefault(previous ?? headset)
         }
         speakers.release()
-        if let problem {
-            fail(problem)
-        } else if case .notFound = result {
-            fail("LDAC is off, but the headphones didn't reconnect. Choose them in the Bluetooth menu.")
+        var reconnected = true
+        if case .notFound = result { reconnected = false }
+        if let message = StreamStatus.switchOffProblem(problem, reconnected: reconnected, wereGone: headphonesGone) {
+            fail(message)
         } else {
             status.phase = .off
         }

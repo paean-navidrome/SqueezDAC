@@ -1,3 +1,7 @@
+# SqueezDAC 0.9.4 beta
+
+- Fixed: turning LDAC off when the headphones were already off showed an error, although nothing was wrong.
+
 # SqueezDAC 0.9.3 beta
 
 - Headphones that pause when you take them off now do that with LDAC on too, and play again when you put them back on.

@@ -112,6 +112,14 @@ public struct StreamStatus: Equatable, Sendable {
         if volume != nil { volume = min(127, max(0, level)) }
     }
 
+    /// What to tell the user once LDAC is off, or nil if all is well. Headphones that were already
+    /// gone, such as turned off, aren't expected back.
+    public static func switchOffProblem(_ problem: String?, reconnected: Bool, wereGone: Bool) -> String? {
+        if let problem { return problem }
+        if reconnected || wereGone { return nil }
+        return "LDAC is off, but the headphones didn't reconnect. Choose them in the Bluetooth menu."
+    }
+
     /// Turns btpipe's technical errors into something the user can act on.
     public static func explain(_ error: String?) -> String {
         guard let error, !error.isEmpty else { return "LDAC stopped unexpectedly. Try turning it on again." }

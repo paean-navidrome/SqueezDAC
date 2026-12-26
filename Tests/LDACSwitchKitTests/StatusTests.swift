@@ -85,6 +85,16 @@ final class StatusTests: XCTestCase {
         XCTAssertTrue(status.heardSinceConnecting)
     }
 
+    func testHeadphonesThatWereOffAreNotAProblem() {
+        func problem(_ problem: String? = nil, reconnected: Bool, wereGone: Bool) -> String? {
+            StreamStatus.switchOffProblem(problem, reconnected: reconnected, wereGone: wereGone)
+        }
+        XCTAssertNil(problem(reconnected: true, wereGone: false))
+        XCTAssertNil(problem(reconnected: false, wereGone: true), "turned off before LDAC was")
+        XCTAssertNotNil(problem(reconnected: false, wereGone: false), "should have come back")
+        XCTAssertEqual(problem("x", reconnected: false, wereGone: true), "x", "real problems still show")
+    }
+
     func testLateEventsCannotTurnItBackOn() {
         for phase: StreamStatus.Phase in [.off, .restoring, .failed("x")] {
             var status = streaming()
