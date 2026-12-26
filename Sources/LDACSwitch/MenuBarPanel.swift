@@ -3,14 +3,22 @@ import SwiftUI
 
 /// A menu bar item with a panel that hangs from it.
 ///
-/// SwiftUI's MenuBarExtra window drifts away from the menu bar when its content gets shorter,
-/// so this one keeps its top edge fixed and only ever grows or shrinks downwards.
+/// SwiftUI's MenuBarExtra window drifts away from the menu bar when its content gets shorter. This window
+/// never changes size while it's open: it is taller than the panel, clear, and the content draws its own
+/// background, so the two always move together.
 @MainActor
 final class MenuBarPanel: NSObject {
     private final class Panel: NSPanel {
         override var canBecomeKey: Bool { true }
         var onEscape: (() -> Void)?
         override func cancelOperation(_ sender: Any?) { onEscape?() }
+        /// The part with something in it.
+        var visibleArea = NSRect.zero
+        var onClickBeside: (() -> Void)?
+        override func sendEvent(_ event: NSEvent) {
+            let isClick = event.type == .leftMouseDown || event.type == .rightMouseDown
+            if isClick, !visibleArea.contains(event.locationInWindow) { onClickBeside?() } else { super.sendEvent(event) }
+        }
     }
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -24,34 +32,33 @@ final class MenuBarPanel: NSObject {
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
 
     private(set) var isOpen = false
-    var frame: NSRect { panel.frame }
+    /// The visible part of the panel, on the screen.
+    var frame: NSRect { panel.convertToScreen(panel.visibleArea) }
+
+    /// Space between the menu bar and the panel.
+    private static let gap: CGFloat = 4
+    /// Room beside and below the panel for its shadow.
+    private static let shadowRoom: CGFloat = 40
+    /// Taller than the panel ever gets.
+    private static let windowHeight: CGFloat = 560
 
     init(content: some View, willOpen: @escaping () -> Void) {
         self.willOpen = willOpen
         super.init()
 
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 14
-        background.layer?.cornerCurve = .continuous
-        background.layer?.masksToBounds = true
-
-        let measured = content
+        let hanging = content
             .fixedSize()
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] in self?.resize($0) }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] in self?.resized(to: $0) }
+            .padding(.top, Self.gap)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        let host = NSHostingView(rootView: measured)
+        let host = NSHostingView(rootView: hanging)
         host.sizingOptions = []
-        host.autoresizingMask = [.width, .height]
-        background.addSubview(host)
         contentSize = NSHostingView(rootView: content.fixedSize()).fittingSize
 
-        panel.contentView = background
+        panel.contentView = host
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.level = .popUpMenu
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
@@ -59,6 +66,7 @@ final class MenuBarPanel: NSObject {
         panel.animationBehavior = .none
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         panel.onEscape = { [weak self] in self?.close() }
+        panel.onClickBeside = { [weak self] in self?.close() }
 
         item.button?.target = self
         item.button?.action = #selector(toggle)
@@ -146,10 +154,15 @@ final class MenuBarPanel: NSObject {
         }
     }
 
-    private func resize(_ size: CGSize) {
-        guard size != contentSize, size.height > 0 else { return }
+    private func resized(to size: CGSize) {
+        guard size.height > 0 else { return }
         contentSize = size
-        if isOpen { place() }
+        updateVisibleArea()
+    }
+
+    private func updateVisibleArea() {
+        panel.visibleArea = NSRect(x: Self.shadowRoom, y: panel.frame.height - Self.gap - contentSize.height,
+                                   width: contentSize.width, height: contentSize.height)
     }
 
     /// Hangs the panel from the menu bar, lined up with the icon and kept on the screen.
@@ -157,8 +170,9 @@ final class MenuBarPanel: NSObject {
         guard let icon = item.button?.window?.frame, let screen = item.button?.window?.screen ?? .main else { return }
         let area = screen.visibleFrame.insetBy(dx: 8, dy: 0)
         let x = max(area.minX, min(icon.minX, area.maxX - contentSize.width))
-        let top = icon.minY - 4
-        panel.setFrame(NSRect(x: x, y: top - contentSize.height, width: contentSize.width, height: contentSize.height), display: true)
-        panel.invalidateShadow()
+        // The window reaches up to the menu bar, and its content starts a little below that.
+        panel.setFrame(NSRect(x: x - Self.shadowRoom, y: icon.minY - Self.windowHeight,
+                              width: contentSize.width + 2 * Self.shadowRoom, height: Self.windowHeight), display: true)
+        updateVisibleArea()
     }
 }

@@ -6,7 +6,7 @@ Bluetooth that's already built in. No dongle and no audio driver.
 ![SqueezDAC's menu, in dark and light mode](docs/menu.png)
 
 - Turn LDAC on and off from the menu bar
-- See the live bitrate, up to 990 kbps
+- See the live bitrate, up to 990 kbps, or hide it for a simpler menu
 - Change the headphones' volume from the menu or with your Mac's volume keys
 - Choose between best quality and the steadiest connection
 - Reconnects by itself, and picks your music back up after switching

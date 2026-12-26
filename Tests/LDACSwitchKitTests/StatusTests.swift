@@ -88,6 +88,13 @@ final class StatusTests: XCTestCase {
         XCTAssertNil(status.kbps)
     }
 
+    func testSpeakersStepTheVolumeByATenthWithinItsRange() {
+        XCTAssertEqual(VolumeSlider.stepped(64, by: 0.1), 77)
+        XCTAssertEqual(VolumeSlider.stepped(64, by: -0.1), 51)
+        XCTAssertEqual(VolumeSlider.stepped(5, by: -0.1), 0)
+        XCTAssertEqual(VolumeSlider.stepped(120, by: 0.1), 127)
+    }
+
     func testSilenceHintNeedsContinuousSilence() {
         var silent = streaming(), audible = streaming()
         audible.apply(.level(peakDB: -20))
@@ -146,7 +153,7 @@ final class StatusTests: XCTestCase {
         for (name, status, appearance) in shots {
             let view = NSHostingView(rootView: PanelView(
                 status: status, headphones: [Headphones(id: "a", name: "My Headphones"), Headphones(id: "b", name: "Other")],
-                selection: .constant("a"), quality: .constant(.best), opensAtLogin: .constant(true), toggle: { _ in }, setVolume: { _ in },
+                selection: .constant("a"), quality: .constant(.best), showsBitrate: .constant(true), opensAtLogin: .constant(true), toggle: { _ in }, setVolume: { _ in },
                 openAudioSettings: {}, quit: {})
                 .background(Color(nsColor: .windowBackgroundColor)))
             view.appearance = NSAppearance(named: appearance)

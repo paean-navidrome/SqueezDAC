@@ -1,3 +1,11 @@
+# SqueezDAC 0.9.2 beta
+
+- New look: the menu uses Liquid Glass and the current macOS controls. Liquid Glass needs macOS 26 or later.
+- The volume works like the Mac's Sound menu. Click a speaker to change it by 10%.
+- New option: untick Show bitrate for a simpler menu.
+- The bitrate graph fills the full width from the start.
+- The menu changes size smoothly, and stays in place while it's open.
+
 # SqueezDAC 0.9.1 beta
 
 - The menu bar icon is now dimmed while LDAC is off, so it's easier to tell off from on.

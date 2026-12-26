@@ -8,18 +8,23 @@ public struct Headphones: Identifiable, Hashable, Sendable {
 }
 
 public struct PanelView: View {
+    /// How long the panel takes to change size when parts of it come and go.
+    static let resizeDuration = 0.28
+
     let status: StreamStatus
     let headphones: [Headphones]
     @Binding var selection: String?
     @Binding var quality: Quality
+    @Binding var showsBitrate: Bool
     @Binding var opensAtLogin: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let toggle: (Bool) -> Void
     let setVolume: (Int) -> Void
     let openAudioSettings: () -> Void
     let quit: () -> Void
 
     public init(status: StreamStatus, headphones: [Headphones], selection: Binding<String?>,
-                quality: Binding<Quality>, opensAtLogin: Binding<Bool>,
+                quality: Binding<Quality>, showsBitrate: Binding<Bool>, opensAtLogin: Binding<Bool>,
                 toggle: @escaping (Bool) -> Void,
                 setVolume: @escaping (Int) -> Void,
                 openAudioSettings: @escaping () -> Void, quit: @escaping () -> Void) {
@@ -27,6 +32,7 @@ public struct PanelView: View {
         self.headphones = headphones
         _selection = selection
         _quality = quality
+        _showsBitrate = showsBitrate
         _opensAtLogin = opensAtLogin
         self.toggle = toggle
         self.setVolume = setVolume
@@ -43,15 +49,22 @@ public struct PanelView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if status.isOn {
-                BitrateCard(status: status)
-                volume
+                if showsBitrate { BitrateView(status: status).transition(.resizing) }
+                volume.transition(.resizing)
             }
-            if status.suspectsMissingAudioAccess { audioAccessHint }
+            if status.suspectsMissingAudioAccess { audioAccessHint.transition(.resizing) }
             qualityControl
             footer
         }
         .padding(16)
         .frame(width: 300)
+        .modifier(PanelBackground())
+        .animation(reduceMotion ? nil : .easeInOut(duration: Self.resizeDuration), value: parts)
+    }
+
+    /// Everything that decides which parts are showing.
+    private var parts: [String] {
+        ["\(status.isOn)", "\(showsBitrate)", "\(status.suspectsMissingAudioAccess)", "\(status.volumeUnavailable)", failure ?? ""]
     }
 
     // MARK: Header
@@ -103,13 +116,16 @@ public struct PanelView: View {
 
     // MARK: Controls
 
-    @ViewBuilder private var volume: some View {
-        if status.volumeUnavailable {
-            Text("Use the headphones' touch controls to change the volume.")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            VolumeBar(level: status.volume, change: setVolume)
+    private var volume: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Sound").font(.subheadline.weight(.medium))
+            if status.volumeUnavailable {
+                Text("Use the headphones' touch controls to change the volume.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VolumeSlider(level: status.volume, change: setVolume)
+            }
         }
     }
 
@@ -133,40 +149,73 @@ public struct PanelView: View {
     }
 
     private var footer: some View {
-        HStack {
-            Toggle("Open at login", isOn: $opensAtLogin)
-                .toggleStyle(.checkbox)
-                .font(.subheadline).foregroundStyle(.secondary)
-            Spacer()
+        HStack(spacing: 12) {
+            Toggle("Open at login", isOn: $opensAtLogin).toggleStyle(.checkbox)
+            Toggle("Show bitrate", isOn: $showsBitrate).toggleStyle(.checkbox)
+            Spacer(minLength: 0)
             Button("Quit", action: quit)
                 .buttonStyle(.plain)
-                .font(.subheadline).foregroundStyle(.secondary)
                 .keyboardShortcut("q")
                 .accessibilityLabel("Quit SqueezDAC")
         }
+        .font(.subheadline).foregroundStyle(.secondary)
+        .lineLimit(1)
+        // Moves the row as one. A checkbox that was just clicked otherwise jumps ahead of the rest.
+        .geometryGroup()
     }
 }
 
-/// The live bitrate over a one-minute trace on a fixed 0–990 scale.
-struct BitrateCard: View {
+/// Liquid Glass, as in the system's own menus. Before macOS 26, the blur those menus used.
+private struct PanelBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: .rect(cornerRadius: 20, style: .continuous))
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            content
+                .background { MenuBlur().clipShape(shape) }
+                .overlay { shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
+                .background { shape.fill(.black.opacity(0.25)).blur(radius: 10).offset(y: 4) }
+        }
+    }
+
+    private struct MenuBlur: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSVisualEffectView {
+            let view = NSVisualEffectView()
+            view.material = .popover
+            view.state = .active
+            return view
+        }
+        func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    }
+}
+
+private extension AnyTransition {
+    /// Leaves quickly, so what moves up into its place doesn't cross it, and arrives once there's room.
+    static var resizing: AnyTransition {
+        let half = PanelView.resizeDuration / 2
+        return .asymmetric(insertion: .opacity.animation(.easeOut(duration: half).delay(half)),
+                           removal: .opacity.animation(.easeOut(duration: half)))
+    }
+}
+
+/// The live bitrate over a trace of up to a minute, on a fixed 0–990 scale.
+struct BitrateView: View {
     let status: StreamStatus
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            BitrateTrace(samples: status.history)
-                .padding(.top, 56)
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(status.kbps.map(String.init) ?? "–")
                     .font(.system(size: 32, weight: .semibold, design: .rounded)).monospacedDigit()
                     .contentTransition(.numericText())
                 Text("kbps").font(.subheadline).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14).padding(.top, 9)
+            BitrateTrace(samples: status.history)
+                .frame(height: 40)
+                .clipShape(.rect(cornerRadius: 6, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 104)
-        .background(.quaternary.opacity(0.5))
-        .clipShape(.rect(cornerRadius: 12, style: .continuous))
         .animation(.snappy, value: status.kbps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Current bitrate")
@@ -174,23 +223,25 @@ struct BitrateCard: View {
     }
 }
 
+/// Always spans the full width: the readings so far spread out over it until there's a minute of them.
 struct BitrateTrace: View {
     let samples: [Int]
 
     var body: some View {
         Canvas { context, size in
-            guard samples.count > 1 else { return }
-            let step = size.width / CGFloat(StreamStatus.historyLength - 1)
-            let start = size.width - step * CGFloat(samples.count - 1)
-            let points = samples.enumerated().map { index, sample in
-                CGPoint(x: start + CGFloat(index) * step,
-                        y: 2 + (size.height - 2) * (1 - min(1, CGFloat(sample) / 990)))
+            guard let first = samples.first else { return }
+            // A single reading is a flat line.
+            let readings = samples.count > 1 ? samples : [first, first]
+            let step = size.width / CGFloat(readings.count - 1)
+            let points = readings.enumerated().map { index, reading in
+                CGPoint(x: CGFloat(index) * step,
+                        y: 2 + (size.height - 2) * (1 - min(1, CGFloat(reading) / 990)))
             }
             var line = Path()
             line.addLines(points)
             var area = line
             area.addLine(to: CGPoint(x: size.width, y: size.height))
-            area.addLine(to: CGPoint(x: start, y: size.height))
+            area.addLine(to: CGPoint(x: 0, y: size.height))
             area.closeSubpath()
             context.fill(area, with: .style(.tint.opacity(0.18)))
             context.stroke(line, with: .style(.tint), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
@@ -234,49 +285,59 @@ struct QualityBar: View {
     }
 }
 
-/// A Control Center style volume bar for the headphones' own 0–127 volume.
-struct VolumeBar: View {
+/// The headphones' own 0–127 volume, laid out and behaving like the system's Sound menu:
+/// clicking a speaker moves the volume by a tenth, and the knob glides there.
+struct VolumeSlider: View {
     let level: Int?
     let change: (Int) -> Void
 
     var body: some View {
-        GeometryReader { geometry in
-            let height = geometry.size.height
-            // The fill never gets narrower than the icon it sits behind.
-            let travel = geometry.size.width - height
-            let filled = height + travel * CGFloat(level ?? 0) / 127
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(.white).frame(width: filled)
-                    .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.black.opacity(0.6))
-                    .frame(width: height, height: height)
-            }
-            .contentShape(.capsule)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                guard level != nil else { return }
-                let fraction = (drag.location.x - height / 2) / travel
-                change(Int((min(1, max(0, fraction)) * 127).rounded()))
-            })
+        HStack(spacing: 7) {
+            speaker("speaker.fill", "Turn down", by: -0.1)
+            GlidingSlider(value: Double(level ?? 0), change: change)
+            speaker("speaker.wave.3.fill", "Turn up", by: 0.1)
         }
-        .frame(height: 28)
-        .opacity(level == nil ? 0.4 : 1)
-        .accessibilityRepresentation {
-            Slider(value: Binding(get: { Double(level ?? 0) }, set: { change(Int($0.rounded())) }), in: 0...127) {
-                Text("Headphone volume")
-            }
-            .disabled(level == nil)
+        .disabled(level == nil)
+    }
+
+    private func speaker(_ icon: String, _ label: String, by step: Double) -> some View {
+        Button {
+            guard let level else { return }
+            withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2)) { change(Self.stepped(level, by: step)) }
+        } label: {
+            Image(systemName: icon)
+                .symbolRenderingMode(.monochrome)
+                .font(.system(size: 15))
+                .frame(height: 18)
+                .contentShape(.rect)
+        }
+        .buttonStyle(SpeakerStyle())
+        .accessibilityLabel(label)
+    }
+
+    static func stepped(_ level: Int, by step: Double) -> Int {
+        min(127, max(0, level + Int((127 * step).rounded())))
+    }
+
+    /// Lights up while pressed.
+    private struct SpeakerStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.foregroundStyle(Color.primary.opacity(configuration.isPressed ? 0.95 : 0.65))
         }
     }
 
-    private var icon: String {
-        switch level ?? 0 {
-        case 0: "speaker.slash.fill"
-        case ..<43: "speaker.wave.1.fill"
-        case ..<85: "speaker.wave.2.fill"
-        default: "speaker.wave.3.fill"
+    /// The system slider jumps to a new value. This passes it every value in between.
+    private struct GlidingSlider: View, Animatable {
+        var value: Double
+        let change: (Int) -> Void
+        nonisolated var animatableData: Double {
+            get { value }
+            set { value = newValue }
+        }
+
+        var body: some View {
+            Slider(value: Binding(get: { value }, set: { change(Int($0.rounded())) }), in: 0...127) { Text("Headphone volume") }
+                .labelsHidden()
         }
     }
 }

@@ -54,6 +54,7 @@ struct ControllerPanel: View {
     var body: some View {
         PanelView(status: controller.status, headphones: controller.headphones,
                   selection: $controller.selection, quality: $controller.quality,
+                  showsBitrate: $controller.showsBitrate,
                   opensAtLogin: Binding(get: { loginItem.isOn }, set: loginItem.set),
                   toggle: controller.toggle, setVolume: controller.setVolume,
                   openAudioSettings: controller.openAudioSettings,

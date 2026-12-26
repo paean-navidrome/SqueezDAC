@@ -15,6 +15,10 @@ final class Controller: ObservableObject {
         }
     }
 
+    @Published var showsBitrate: Bool {
+        didSet { UserDefaults.standard.set(showsBitrate, forKey: "showsBitrate") }
+    }
+
     /// How long to keep trying after the headphones drop out before giving the Mac its sound back.
     private static let reconnectLimit = Duration.seconds(120)
 
@@ -32,6 +36,7 @@ final class Controller: ObservableObject {
     init() {
         selection = UserDefaults.standard.string(forKey: "headphones")
         quality = UserDefaults.standard.string(forKey: "quality").flatMap(Quality.init) ?? .best
+        showsBitrate = UserDefaults.standard.object(forKey: "showsBitrate") as? Bool ?? true
         refreshHeadphones()
         // Puts back a volume that a crash left borrowed.
         _ = volumeKeys
