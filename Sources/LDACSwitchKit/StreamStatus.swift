@@ -10,7 +10,10 @@ public struct StreamStatus: Equatable, Sendable {
     /// Seconds of audio with nothing but silence before suggesting a permission problem.
     static let silenceHint = 10
 
-    public var phase: Phase = .off
+    public var phase: Phase = .off {
+        // There is no bitrate to show once LDAC is off, however it was turned off.
+        didSet { if !isOn { kbps = nil } }
+    }
     public private(set) var kbps: Int?
     public private(set) var history: [Int] = []
     /// btpipe's explanation when it gives up. Shown once the headphones are back.

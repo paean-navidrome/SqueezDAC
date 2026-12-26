@@ -24,12 +24,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor private func showInMenuBar(_ status: StreamStatus) {
         guard let button = menuBar?.item.button else { return }
-        let label = "SqueezDAC, \(status.isOn ? "on" : "off")"
-        button.image = status.isOn ? MenuBarIcon.on : MenuBarIcon.off
+        let image = status.isOn ? MenuBarIcon.on : MenuBarIcon.off
+        let title = MenuBarIcon.title(kbps: status.kbps)
+        // The status changes many times a second. Touch the menu bar only when it should look different.
+        guard button.image !== image || button.title != title else { return }
         button.imagePosition = .imageLeading
         button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        button.title = status.kbps.map { " \($0)" } ?? ""
-        button.setAccessibilityLabel(label)
+        button.image = image
+        button.title = title
+        button.setAccessibilityLabel("SqueezDAC, \(status.isOn ? "on" : "off")")
     }
 
     // Give the headphones back to macOS before quitting.

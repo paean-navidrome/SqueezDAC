@@ -1,3 +1,9 @@
+# SqueezDAC 0.9.1 beta
+
+- The menu bar icon is now dimmed while LDAC is off, so it's easier to tell off from on.
+- Fixed: the last bitrate stayed in the menu bar after LDAC was turned off.
+- The menu bar icon is redrawn only when it changes, instead of many times a second.
+
 # SqueezDAC 0.9.0 beta
 
 First public beta. LDAC for your Mac, from the menu bar.

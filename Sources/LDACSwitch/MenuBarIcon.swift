@@ -1,10 +1,11 @@
 import AppKit
 
-/// The menu bar icons: a sound wave that is spread out while LDAC is off, and squeezed
+/// The menu bar icons: a sound wave that is spread out and faint while LDAC is off, squeezed
 /// between two arrows while it is on.
 @MainActor
 enum MenuBarIcon {
     static let off = image {
+        NSColor.black.withAlphaComponent(0.4).set()
         for (x, height) in [(2.0, 4.0), (5.5, 9), (9, 14), (12.5, 9), (16, 4)] { bar(x, height) }
     }
 
@@ -12,6 +13,12 @@ enum MenuBarIcon {
         for (x, height) in [(6.8, 9.0), (9, 14), (11.2, 9)] { bar(x, height) }
         arrow(from: 1.2, to: 4.4)
         arrow(from: 16.8, to: 13.6)
+    }
+
+    /// The bitrate next to the icon, padded to three digits so the icon stays put while it changes.
+    static func title(kbps: Int?) -> String {
+        guard let digits = kbps.map(String.init) else { return "" }
+        return " " + String(repeating: "\u{2007}", count: max(0, 3 - digits.count)) + digits
     }
 
     /// Draws on an 18-point grid, shown at 16 points.

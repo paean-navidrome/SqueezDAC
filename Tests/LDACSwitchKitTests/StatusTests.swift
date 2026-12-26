@@ -71,6 +71,23 @@ final class StatusTests: XCTestCase {
         }
     }
 
+    func testBitrateIsShownOnlyWhileOn() {
+        for phase: StreamStatus.Phase in [.off, .restoring, .failed("x")] {
+            var status = streaming()
+            status.apply(.measuredBitrate(990))
+            XCTAssertEqual(status.kbps, 990)
+            status.phase = phase
+            XCTAssertNil(status.kbps)
+            // A late reading must not bring it back.
+            status.apply(.measuredBitrate(990))
+            status.apply(.targetBitrate(660))
+            XCTAssertNil(status.kbps)
+        }
+        var status = StreamStatus()
+        status.begin()
+        XCTAssertNil(status.kbps)
+    }
+
     func testSilenceHintNeedsContinuousSilence() {
         var silent = streaming(), audible = streaming()
         audible.apply(.level(peakDB: -20))
