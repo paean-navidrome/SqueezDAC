@@ -1,0 +1,316 @@
+diff --git a/src/playback/contract.rs b/src/playback/contract.rs
+index 32ed0c2..7a6f902 100644
+--- a/src/playback/contract.rs
++++ b/src/playback/contract.rs
+@@ -44,6 +44,8 @@ pub(crate) enum VolumeState {
+ pub(crate) enum Control {
+     Configure(StreamConfig),
+     PauseAwdl(bool),
++    /// Headset volume from 0 to 127. Only driver-free (Process Tap) streams use it.
++    Volume(u8),
+ }
+ 
+ #[derive(Deserialize, Serialize)]
+diff --git a/src/playback/pipeline.rs b/src/playback/pipeline.rs
+index 297d0b3..c402f85 100644
+--- a/src/playback/pipeline.rs
++++ b/src/playback/pipeline.rs
+@@ -1,6 +1,7 @@
+ use super::{
+     Control, Event, OutputOptions, StreamConfig, VolumeState,
+     lifecycle::{Idle, Lifecycle},
++    remote::RemoteControl,
+     telemetry::{LevelMeter, StreamTrends},
+ };
+ use crate::{
+@@ -39,6 +40,7 @@ pub(super) struct StreamInputs<'a> {
+     pub(super) input: Input,
+     pub(super) controls: &'a Receiver<Control>,
+     pub(super) remote: Option<&'a Receiver<VolumeState>>,
++    pub(super) remote_control: Option<&'a RemoteControl>,
+     pub(super) rates: &'a [SampleRate],
+     pub(super) modes: &'a [ChannelMode],
+     pub(super) follow_rate: bool,
+@@ -272,6 +274,11 @@ impl<'a> Output<'a> {
+             match control {
+                 Control::Configure(next) => config = Some(next),
+                 Control::PauseAwdl(enabled) => self.set_pause_awdl(enabled),
++                Control::Volume(level) => {
++                    if let Some(remote) = inputs.remote_control {
++                        remote.set_volume(level);
++                    }
++                }
+             }
+         }
+         let next = config?;
+@@ -634,6 +641,7 @@ mod tests {
+             input: Input::Hal,
+             controls: &controls,
+             remote: None,
++            remote_control: None,
+             rates: &SampleRate::OPTIONS,
+             modes: &ChannelMode::OPTIONS,
+             follow_rate: false,
+@@ -919,6 +927,7 @@ mod tests {
+             input: Input::Hal,
+             controls: &controls,
+             remote: None,
++            remote_control: None,
+             rates: &SampleRate::OPTIONS,
+             modes: &ChannelMode::OPTIONS,
+             follow_rate: false,
+diff --git a/src/playback/remote/mod.rs b/src/playback/remote/mod.rs
+index ca78320..4e0a0fa 100644
+--- a/src/playback/remote/mod.rs
++++ b/src/playback/remote/mod.rs
+@@ -7,27 +7,56 @@ use crate::{
+     audio::hal::HalVolume,
+     bluetooth::{
+         Device,
+-        avrcp::{AvrcpEvent, ControlChannel, VolumeCommand},
++        avrcp::{AvrcpEvent, ControlChannel, MAX_VOLUME, VolumeCommand},
+     },
+     stream_wake,
+ };
+ use std::{
+     ffi::c_int,
+-    io::{self, Read},
++    io::{self, Read, Write},
+     net::Shutdown,
+     os::{fd::AsRawFd, unix::net::UnixStream},
+     sync::{
+-        Arc,
++        Arc, Mutex, PoisonError,
+         atomic::{AtomicBool, Ordering},
+         mpsc::{self, Receiver, Sender},
+     },
+     thread::{self, JoinHandle},
+-    time::Instant,
++    time::{Duration, Instant},
+ };
+-use tracing::warn;
++use tracing::{info, warn};
++
++/// The volume requested by the program that controls a driver-free stream.
++#[derive(Clone)]
++struct AppVolume(Arc<Mutex<f32>>);
++
++impl AppVolume {
++    fn get(&self) -> f32 {
++        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++
++    fn set(&self, scalar: f32) {
++        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = scalar;
++    }
++
++    fn commit(&self, expected: f32, level: u8) -> bool {
++        let mut scalar = self.0.lock().unwrap_or_else(PoisonError::into_inner);
++        if scalar.to_bits() != expected.to_bits() {
++            return false;
++        }
++        *scalar = f32::from(level) / f32::from(MAX_VOLUME);
++        true
++    }
++}
++
++enum LocalVolume {
++    Hal(HalVolume),
++    App(AppVolume),
++}
+ 
+ pub(super) struct RemoteControl {
+     wake: UnixStream,
++    app_volume: Option<AppVolume>,
+     stopping: Arc<AtomicBool>,
+     worker: Option<JoinHandle<()>>,
+ }
+@@ -42,33 +71,76 @@ impl RemoteControl {
+         events.set_nonblocking(true)?;
+         wake.set_nonblocking(true)?;
+         let notifier = sync_hal_volume.then(|| wake.try_clone()).transpose()?;
++        let app_volume = (!sync_hal_volume).then(|| AppVolume(Arc::new(Mutex::new(1.0))));
++        let worker_volume = app_volume.clone();
+         let stopping = Arc::new(AtomicBool::new(false));
+         let worker_stop = Arc::clone(&stopping);
+         let (state_tx, state_rx) = mpsc::channel();
+         let worker = thread::Builder::new()
+             .name("avrcp-control".into())
+             .spawn(move || {
+-                let result = ControlChannel::open(&address, Arc::clone(&worker_stop))
+-                    .and_then(|channel| run(channel, &events, notifier, &state_tx, &worker_stop));
++                let result = open_channel(&address, &worker_stop).and_then(|channel| {
++                    run(
++                        channel,
++                        &events,
++                        notifier,
++                        worker_volume,
++                        &state_tx,
++                        &worker_stop,
++                    )
++                });
+                 if let Err(error) = result
+                     && !worker_stop.load(Ordering::Acquire)
+                     && !stream_wake::stopping()
+                 {
+-                    if sync_hal_volume {
+-                        software_volume(&state_tx);
+-                    }
++                    software_volume(&state_tx);
+                     warn!(%error, "Bluetooth AVRCP worker ended");
+                 }
+             })?;
+         Ok((
+             Self {
+                 wake,
++                app_volume,
+                 stopping,
+                 worker: Some(worker),
+             },
+             state_rx,
+         ))
+     }
++
++    /// Requests a headset volume. The AVRCP worker sends only the newest value.
++    pub(super) fn set_volume(&self, level: u8) {
++        if let Some(volume) = &self.app_volume {
++            volume.set(f32::from(level.min(MAX_VOLUME)) / f32::from(MAX_VOLUME));
++            // A full socket already has a wakeup pending.
++            let _ = (&self.wake).write(&[0]);
++        }
++    }
++}
++
++// The headset can refuse the control channel while it is still settling after a takeover.
++fn open_channel(
++    address: &std::ffi::CStr,
++    stopping: &Arc<AtomicBool>,
++) -> io::Result<ControlChannel> {
++    const RETRIES: usize = 5;
++    const RETRY_CHECKS: usize = 20;
++    let mut attempt = 0;
++    loop {
++        let result = ControlChannel::open(address, Arc::clone(stopping));
++        let Err(error) = result else { return result };
++        attempt += 1;
++        if attempt > RETRIES {
++            return Err(error);
++        }
++        info!(%error, attempt, "Retrying AVRCP");
++        for _ in 0..RETRY_CHECKS {
++            if stopping.load(Ordering::Acquire) || stream_wake::stopping() {
++                return Err(error);
++            }
++            thread::sleep(Duration::from_millis(100));
++        }
++    }
+ }
+ 
+ impl Drop for RemoteControl {
+@@ -86,7 +158,7 @@ impl Drop for RemoteControl {
+ }
+ 
+ struct HardwareVolume<'a> {
+-    hal: HalVolume,
++    local: LocalVolume,
+     state_tx: &'a Sender<VolumeState>,
+     last_level: Option<u8>,
+ }
+@@ -107,11 +179,17 @@ struct VolumePeer<'a, 'state> {
+ 
+ impl VolumeIo for VolumePeer<'_, '_> {
+     fn scalar(&self) -> io::Result<f32> {
+-        self.hardware.hal.scalar()
++        match &self.hardware.local {
++            LocalVolume::Hal(hal) => hal.scalar(),
++            LocalVolume::App(volume) => Ok(volume.get()),
++        }
+     }
+ 
+     fn commit(&mut self, expected: f32, level: u8) -> io::Result<bool> {
+-        let committed = self.hardware.hal.commit(expected, level)?;
++        let committed = match &mut self.hardware.local {
++            LocalVolume::Hal(hal) => hal.commit(expected, level)?,
++            LocalVolume::App(volume) => volume.commit(expected, level),
++        };
+         if committed && self.hardware.last_level != Some(level) {
+             self.hardware.last_level = Some(level);
+             let _ = self.hardware.state_tx.send(VolumeState::Hardware { level });
+@@ -139,11 +217,11 @@ struct VolumeSync<'a> {
+ impl<'a> VolumeSync<'a> {
+     fn start(
+         channel: &ControlChannel,
+-        notifier: UnixStream,
++        local: LocalVolume,
+         state_tx: &'a Sender<VolumeState>,
+     ) -> io::Result<Self> {
+         let mut hardware = HardwareVolume {
+-            hal: HalVolume::open(notifier)?,
++            local,
+             state_tx,
+             last_level: None,
+         };
+@@ -170,6 +248,7 @@ fn run(
+     mut channel: ControlChannel,
+     mut events: &UnixStream,
+     notifier: Option<UnixStream>,
++    app_volume: Option<AppVolume>,
+     state_tx: &Sender<VolumeState>,
+     stopping: &AtomicBool,
+ ) -> io::Result<()> {
+@@ -177,8 +256,13 @@ fn run(
+     if stopped() {
+         return Ok(());
+     }
+-    let mut volume = notifier.and_then(|notifier| {
+-        VolumeSync::start(&channel, notifier, state_tx)
++    let local = match (notifier, app_volume) {
++        (Some(notifier), _) => Some(HalVolume::open(notifier).map(LocalVolume::Hal)),
++        (None, volume) => volume.map(|volume| Ok(LocalVolume::App(volume))),
++    };
++    let mut volume = local.and_then(|local| {
++        local
++            .and_then(|local| VolumeSync::start(&channel, local, state_tx))
+             .inspect_err(|error| {
+                 warn!(%error, "Bluetooth volume sync unavailable");
+                 software_volume(state_tx);
+@@ -264,3 +348,19 @@ fn poll_pair(
+     }
+     Ok((descriptors[0].revents != 0, descriptors[1].revents != 0))
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_newer_app_volume_survives_a_headset_reply() {
++        let volume = AppVolume(Arc::new(Mutex::new(1.0)));
++        let seen = volume.get();
++        volume.set(0.5);
++        assert!(!volume.commit(seen, 20));
++        assert_eq!(volume.get(), 0.5);
++        assert!(volume.commit(0.5, MAX_VOLUME));
++        assert_eq!(volume.get(), 1.0);
++    }
++}
+diff --git a/src/playback/system.rs b/src/playback/system.rs
+index 99218d8..5ba5ed8 100644
+--- a/src/playback/system.rs
++++ b/src/playback/system.rs
+@@ -164,6 +164,7 @@ fn stream(
+                     input,
+                     controls,
+                     remote: remote.as_ref().map(|(_, receiver)| receiver),
++                    remote_control: remote.as_ref().map(|(control, _)| control),
+                     rates: &rates,
+                     modes: &modes,
+                     follow_rate,
+@@ -333,6 +334,7 @@ mod tests {
+             input: Input::Tap,
+             controls: &controls,
+             remote: None,
++            remote_control: None,
+             rates: &SampleRate::OPTIONS,
+             modes: &ChannelMode::OPTIONS,
+             follow_rate: true,

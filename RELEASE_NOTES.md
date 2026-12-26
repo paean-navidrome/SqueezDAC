@@ -1,0 +1,17 @@
+# SqueezDAC 0.9.0 beta
+
+First public beta. LDAC for your Mac, from the menu bar.
+
+**Needs** an Apple silicon Mac with macOS 15 or later, and paired headphones that support LDAC.
+
+- Turn LDAC on and off, with your music picking up where it left off
+- Live bitrate, up to 990 kbps, with Stable, Balanced and Best quality
+- Headphone volume from the menu or your Mac's volume keys
+- Reconnects by itself, and can open at login
+
+**Before you install:** this beta isn't notarized by Apple, so macOS blocks it the first time you open it. The README
+explains how to allow it. It has only been tested on one Mac (M4 Max, macOS 27.2.1) with the Sony WH-1000XM4, and a
+macOS update could break it.
+
+Built on [btpipe](https://github.com/situ2001/btpipe) by situ2001. LDAC is a trademark of Sony Corporation. This
+project is not affiliated with Sony or Apple.

@@ -1,0 +1,5 @@
+.build/
+build/
+release/
+btpipe/source/
+.DS_Store
