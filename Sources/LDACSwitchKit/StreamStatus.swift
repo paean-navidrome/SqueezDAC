@@ -22,7 +22,15 @@ public struct StreamStatus: Equatable, Sendable {
     public private(set) var volume: Int?
     public private(set) var volumeUnavailable = false
     public private(set) var heardSound = false
+    /// Whether sound has come through since the headphones last connected.
+    public private(set) var heardSinceConnecting = false
+    /// Whether something was playing when the headphones last dropped out.
+    public private(set) var wasPlaying = false
     private var silentSeconds = 0
+    /// Level readings since the last sound, or nil if there was none. btpipe sends 20 a second.
+    private var silentReadings: Int?
+    /// Gaps between tracks still count as playing.
+    static let longestGap = 60
 
     public init() {}
 
@@ -68,6 +76,7 @@ public struct StreamStatus: Equatable, Sendable {
         case .waitingForAudio, .suspended:
             phase = .quiet
             kbps = nil
+            silentReadings = nil
         case .configured(let target), .targetBitrate(let target):
             if phase == .streaming { kbps = target }
         case .measuredBitrate(let rate):
@@ -76,11 +85,21 @@ public struct StreamStatus: Equatable, Sendable {
             history = Array((history + [rate]).suffix(Self.historyLength))
             if !heardSound { silentSeconds += 1 }
         case .level(let peak):
-            if peak > -59 { heardSound = true }
+            if peak > -59 {
+                heardSound = true
+                heardSinceConnecting = true
+                silentReadings = 0
+            } else {
+                silentReadings = silentReadings.map { $0 + 1 }
+            }
         case .volume(let level):
             volume = level
             volumeUnavailable = level == nil
         case .reconnecting:
+            // btpipe repeats this for every attempt, so only the first one knows.
+            if phase != .reconnecting { wasPlaying = silentReadings.map { $0 < Self.longestGap } ?? false }
+            silentReadings = nil
+            heardSinceConnecting = false
             phase = .reconnecting
             kbps = nil
             volume = nil

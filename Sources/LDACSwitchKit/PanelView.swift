@@ -292,10 +292,10 @@ struct VolumeSlider: View {
     let change: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 7) {
-            speaker("speaker.fill", "Turn down", by: -0.1)
+        HStack(spacing: 0) {
+            speaker("speaker.fill", "Turn down", by: -0.1).padding(.trailing, 4)
             GlidingSlider(value: Double(level ?? 0), change: change)
-            speaker("speaker.wave.3.fill", "Turn up", by: 0.1)
+            speaker("speaker.wave.3.fill", "Turn up", by: 0.1).padding(.leading, 4)
         }
         .disabled(level == nil)
     }
@@ -307,7 +307,7 @@ struct VolumeSlider: View {
         } label: {
             Image(systemName: icon)
                 .symbolRenderingMode(.monochrome)
-                .font(.system(size: 15))
+                .font(.system(size: 15.75))
                 .frame(height: 18)
                 .contentShape(.rect)
         }

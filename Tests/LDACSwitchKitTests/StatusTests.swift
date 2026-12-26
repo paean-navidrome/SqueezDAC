@@ -61,6 +61,30 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(status.phase, .streaming)
     }
 
+    func testDropoutRemembersWhetherSoundWasPlaying() {
+        let gone = WorkerEvent.reconnecting(reason: "gone")
+        func dropped(after events: [WorkerEvent]) -> StreamStatus {
+            var status = streaming()
+            (events + [gone]).forEach { status.apply($0) }
+            return status
+        }
+        let sound = WorkerEvent.level(peakDB: -20), silence = WorkerEvent.level(peakDB: -60)
+        XCTAssertFalse(dropped(after: [silence]).wasPlaying)
+        XCTAssertTrue(dropped(after: [sound]).wasPlaying)
+        XCTAssertTrue(dropped(after: [sound] + Array(repeating: silence, count: 59)).wasPlaying, "a gap between tracks")
+        XCTAssertFalse(dropped(after: [sound] + Array(repeating: silence, count: 60)).wasPlaying, "paused")
+        XCTAssertFalse(dropped(after: [sound, .waitingForAudio]).wasPlaying)
+
+        var status = dropped(after: [sound])
+        status.apply(gone)
+        XCTAssertTrue(status.wasPlaying, "every reconnection attempt is reported")
+        XCTAssertFalse(status.heardSinceConnecting)
+        for event: WorkerEvent in [.captureReady, .progress, silence] { status.apply(event) }
+        XCTAssertFalse(status.heardSinceConnecting, "still paused, so it needs resuming")
+        status.apply(sound)
+        XCTAssertTrue(status.heardSinceConnecting)
+    }
+
     func testLateEventsCannotTurnItBackOn() {
         for phase: StreamStatus.Phase in [.off, .restoring, .failed("x")] {
             var status = streaming()

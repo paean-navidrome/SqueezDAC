@@ -14,6 +14,8 @@ SqueezDAC is a small app around other people's hard work.
 
 - The headphones' own volume can be changed while streaming without btpipe's audio driver.
 - If the headphones refuse the volume connection at first, it is tried again.
+- The headphones are told whether sound is playing, so they can pause when taken off and don't turn themselves off.
+- Play and Pause from those headphones do exactly that, instead of switching between the two.
 
 ## Trademarks
 

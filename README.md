@@ -9,7 +9,8 @@ Bluetooth that's already built in. No dongle and no audio driver.
 - See the live bitrate, up to 990 kbps, or hide it for a simpler menu
 - Change the headphones' volume from the menu or with your Mac's volume keys
 - Choose between best quality and the steadiest connection
-- Reconnects by itself, and picks your music back up after switching
+- Reconnects by itself, and picks your music back up after switching or a dropout
+- Works with headphones that pause when you take them off
 
 > **This is a beta.** It has only been tested on one Mac (M4 Max, macOS 27.2.1) with one pair of headphones
 > (Sony WH-1000XM4). It relies on private parts of macOS, so a macOS update can break it.

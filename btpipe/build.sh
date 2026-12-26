@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds btpipe 0.3.0 from its reviewed commit with this folder's patch applied.
-# The patch adds headphone volume control for driver-free streaming. Needs Rust (brew install rust).
+# CREDITS.md lists what the patch changes. Needs Rust (brew install rust).
 set -euo pipefail
 cd "$(dirname "$0")"
 COMMIT=d1aea009af3a49b455b126db575cddb568ec0d86

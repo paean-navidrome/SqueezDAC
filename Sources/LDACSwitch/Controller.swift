@@ -110,11 +110,11 @@ final class Controller: ObservableObject {
         volumeKeys.show(level, headset: selection ?? "")
     }
 
-    /// Continues what was playing before the switch, if the player paused itself.
+    /// Continues what was playing before the switch or a dropout, if the player paused itself.
     private func resumePlayback() async {
         for attempt in 1...2 {
             try? await Task.sleep(for: .seconds(1.5))
-            guard status.isOn, !status.heardSound else { return }
+            guard status.isOn, !status.heardSinceConnecting else { return }
             log.notice("resuming playback, attempt \(attempt): sent \(MediaControl.play())")
         }
     }
@@ -145,6 +145,9 @@ final class Controller: ObservableObject {
                 Task { await resumePlayback() }
             }
         case .reconnecting:
+            // Players pause once the headphones are back, the same as for the switch.
+            shouldResume = shouldResume || status.wasPlaying
+            log.notice("sound was playing before the dropout: \(self.status.wasPlaying)")
             volumeKeys.release()
             speakers.engage(headset: selection ?? "")
             guard giveUp == nil else { return }

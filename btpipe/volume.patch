@@ -1,3 +1,224 @@
+diff --git a/src/bluetooth/avrcp.rs b/src/bluetooth/avrcp.rs
+index 02f2646..26e430b 100644
+--- a/src/bluetooth/avrcp.rs
++++ b/src/bluetooth/avrcp.rs
+@@ -8,6 +8,7 @@ use std::{
+     os::fd::BorrowedFd,
+     sync::{Arc, atomic::AtomicBool},
+ };
++use tracing::info;
+ 
+ const AVCTP_PSM: u16 = 0x0017;
+ const AVRCP_PROFILE: [u8; 2] = 0x110e_u16.to_be_bytes();
+@@ -22,9 +23,16 @@ const OP_STOP: u8 = 0x45;
+ const OP_PAUSE: u8 = 0x46;
+ const OP_FORWARD: u8 = 0x4b;
+ const OP_BACKWARD: u8 = 0x4c;
++const GET_CAPABILITIES: u8 = 0x10;
++const GET_PLAY_STATUS: u8 = 0x30;
+ const REGISTER_NOTIFICATION: u8 = 0x31;
+ const SET_ABSOLUTE_VOLUME: u8 = 0x50;
++const COMPANY_IDS: u8 = 0x02;
++const EVENTS_SUPPORTED: u8 = 0x03;
++const PLAYBACK_STATUS_CHANGED: u8 = 0x01;
+ const VOLUME_CHANGED: u8 = 0x0d;
++const PLAYING: u8 = 0x01;
++const PAUSED: u8 = 0x02;
+ pub(crate) const MAX_VOLUME: u8 = 127;
+ 
+ const RESPONSE: u8 = 0x02;
+@@ -47,6 +55,23 @@ pub(crate) enum MediaKey {
+ pub(crate) enum AvrcpEvent {
+     Volume(u8, VolumeReply),
+     MediaKey(MediaKey),
++    /// The headset wants to know whether the Mac is playing. Answer with the same label.
++    PlaybackQuery(u8, PlaybackQuery),
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum PlaybackQuery {
++    /// Answer now, and once more when it changes.
++    Subscribe,
++    /// Answer once.
++    Status,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum PlaybackReply {
++    Interim(bool),
++    Changed(bool),
++    Status(bool),
+ }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -90,6 +115,10 @@ impl ControlChannel {
+         self.channel.send(&encode_volume_command(label, request))
+     }
+ 
++    pub(crate) fn send_playback(&self, label: u8, reply: PlaybackReply) -> io::Result<()> {
++        self.channel.send(&encode_playback_reply(label, reply))
++    }
++
+     pub(crate) fn read(&mut self) -> io::Result<()> {
+         let mut bytes = [0; 4096];
+         let size = match self.channel.read(&mut bytes, None) {
+@@ -124,6 +153,9 @@ fn next_event(
+             continue;
+         }
+         if packet[0] & RESPONSE == 0 {
++            if let Some(query) = parse_playback_query(&packet) {
++                return Ok(Some(AvrcpEvent::PlaybackQuery(packet[0] >> 4, query)));
++            }
+             let (reply, media_key) = answer_peer_command(packet);
+             send(&reply)?;
+             if let Some(key) = media_key {
+@@ -164,6 +196,63 @@ fn command(label: u8, ctype: u8, pdu: u8, params: &[u8]) -> Vec<u8> {
+     packet
+ }
+ 
++fn encode_playback_reply(label: u8, reply: PlaybackReply) -> Vec<u8> {
++    let status = |playing| if playing { PLAYING } else { PAUSED };
++    let mut packet = match reply {
++        PlaybackReply::Interim(playing) => command(
++            label,
++            INTERIM,
++            REGISTER_NOTIFICATION,
++            &[PLAYBACK_STATUS_CHANGED, status(playing)],
++        ),
++        PlaybackReply::Changed(playing) => command(
++            label,
++            CHANGED,
++            REGISTER_NOTIFICATION,
++            &[PLAYBACK_STATUS_CHANGED, status(playing)],
++        ),
++        // Track length and position are unknown, which AVRCP spells as all ones.
++        PlaybackReply::Status(playing) => {
++            let mut params = [0xff; 9];
++            params[8] = status(playing);
++            command(label, IMPLEMENTED, GET_PLAY_STATUS, &params)
++        }
++    };
++    packet[0] |= RESPONSE;
++    packet
++}
++
++fn parse_playback_query(packet: &[u8]) -> Option<PlaybackQuery> {
++    if packet[5] != VENDOR_DEPENDENT {
++        return None;
++    }
++    match (packet[9], &packet[13..]) {
++        (REGISTER_NOTIFICATION, [PLAYBACK_STATUS_CHANGED, ..]) => Some(PlaybackQuery::Subscribe),
++        (GET_PLAY_STATUS, _) => Some(PlaybackQuery::Status),
++        _ => None,
++    }
++}
++
++fn answer_capabilities(packet: &[u8]) -> Option<Vec<u8>> {
++    if packet[5] != VENDOR_DEPENDENT || packet[9] != GET_CAPABILITIES {
++        return None;
++    }
++    let params: &[u8] = match packet.get(13) {
++        Some(&COMPANY_IDS) => &[
++            COMPANY_IDS,
++            1,
++            BLUETOOTH_SIG[0],
++            BLUETOOTH_SIG[1],
++            BLUETOOTH_SIG[2],
++        ],
++        Some(&EVENTS_SUPPORTED) => &[EVENTS_SUPPORTED, 1, PLAYBACK_STATUS_CHANGED],
++        _ => return None,
++    };
++    let mut reply = command(packet[0] >> 4, IMPLEMENTED, GET_CAPABILITIES, params);
++    reply[0] |= RESPONSE;
++    Some(reply)
++}
++
+ fn invalid_packet(message: &str) -> io::Error {
+     io::Error::new(io::ErrorKind::InvalidData, message)
+ }
+@@ -231,6 +320,16 @@ fn parse_pass_through(packet: &[u8]) -> Option<(MediaKey, bool)> {
+ }
+ 
+ fn answer_peer_command(mut packet: Vec<u8>) -> (Vec<u8>, Option<MediaKey>) {
++    if let Some(reply) = answer_capabilities(&packet) {
++        return (reply, None);
++    }
++    if packet[5] == VENDOR_DEPENDENT {
++        info!(
++            pdu = packet[9],
++            event = packet.get(13),
++            "Headset request not supported"
++        );
++    }
+     packet[0] |= RESPONSE;
+     if let Some((key, pressed)) = parse_pass_through(&packet) {
+         packet[3] = ACCEPTED;
+@@ -374,6 +473,65 @@ mod tests {
+         Ok(())
+     }
+ 
++    #[test]
++    fn answers_a_headset_that_follows_playback() -> io::Result<()> {
++        let mut received = [
++            command(1, 0x01, GET_CAPABILITIES, &[EVENTS_SUPPORTED]),
++            command(2, 0x03, REGISTER_NOTIFICATION, &[0x01, 0, 0, 0, 0]),
++            command(3, 0x03, REGISTER_NOTIFICATION, &[0x02, 0, 0, 0, 0]),
++            command(4, 0x01, GET_PLAY_STATUS, &[]),
++        ]
++        .concat();
++        // The sizes a WH-1000XM4 sends right after connecting.
++        assert_eq!(packet_len(&received)?, Some(0x0e));
++        assert_eq!(packet_len(&received[0x0e..])?, Some(0x12));
++
++        let mut replies = Vec::new();
++        let mut send = |reply: &[u8]| {
++            replies.push(reply.to_vec());
++            Ok(())
++        };
++        assert_eq!(
++            next_event(&mut received, &mut send)?,
++            Some(AvrcpEvent::PlaybackQuery(2, PlaybackQuery::Subscribe))
++        );
++        assert_eq!(
++            next_event(&mut received, &mut send)?,
++            Some(AvrcpEvent::PlaybackQuery(4, PlaybackQuery::Status))
++        );
++        assert_eq!(
++            replies[0],
++            [
++                0x12, 0x11, 0x0e, 0x0c, 0x48, 0, 0, 0x19, 0x58, 0x10, 0, 0, 3, 3, 1, 1
++            ]
++        );
++        // Events we did not offer are still refused.
++        assert_eq!(
++            (replies.len(), replies[1][0], replies[1][3]),
++            (2, 0x32, NOT_IMPLEMENTED)
++        );
++
++        assert_eq!(
++            encode_playback_reply(2, PlaybackReply::Interim(true)),
++            [
++                0x22, 0x11, 0x0e, 0x0f, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 2, 1, 1
++            ]
++        );
++        assert_eq!(
++            encode_playback_reply(2, PlaybackReply::Changed(false)),
++            [
++                0x22, 0x11, 0x0e, 0x0d, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 2, 1, 2
++            ]
++        );
++        let status = encode_playback_reply(4, PlaybackReply::Status(true));
++        assert_eq!(
++            (status[0], status[3], status[9], status[12]),
++            (0x42, 0x0c, 0x30, 9)
++        );
++        assert_eq!(status[13..], [255, 255, 255, 255, 255, 255, 255, 255, 1]);
++        Ok(())
++    }
++
+     #[test]
+     fn accepts_avrcp_pass_through_media_keys_and_emits_on_press_only() -> io::Result<()> {
+         let press_play = vec![0x50, 0x11, 0x0e, 0x00, 0x48, PASS_THROUGH, OP_PLAY, 0x00];
 diff --git a/src/playback/contract.rs b/src/playback/contract.rs
 index 32ed0c2..7a6f902 100644
 --- a/src/playback/contract.rs
@@ -12,18 +233,29 @@ index 32ed0c2..7a6f902 100644
  
  #[derive(Deserialize, Serialize)]
 diff --git a/src/playback/pipeline.rs b/src/playback/pipeline.rs
-index 297d0b3..c402f85 100644
+index 297d0b3..3144ac7 100644
 --- a/src/playback/pipeline.rs
 +++ b/src/playback/pipeline.rs
-@@ -1,6 +1,7 @@
+@@ -1,7 +1,8 @@
  use super::{
      Control, Event, OutputOptions, StreamConfig, VolumeState,
      lifecycle::{Idle, Lifecycle},
+-    telemetry::{LevelMeter, StreamTrends},
 +    remote::RemoteControl,
-     telemetry::{LevelMeter, StreamTrends},
++    telemetry::{FLOOR_DB, LevelMeter, StreamTrends},
  };
  use crate::{
-@@ -39,6 +40,7 @@ pub(super) struct StreamInputs<'a> {
+     audio::{
+@@ -31,6 +32,8 @@ pub(super) struct Output<'a> {
+     report: &'a mut dyn FnMut(Event),
+     sent_before: Duration,
+     meter: Option<Box<LevelMeter>>,
++    /// Sound since the headset was last told, for its playback status.
++    heard_sound: bool,
+     trends: Option<StreamTrends>,
+     dsp: DspProcessor,
+ }
+@@ -39,6 +42,7 @@ pub(super) struct StreamInputs<'a> {
      pub(super) input: Input,
      pub(super) controls: &'a Receiver<Control>,
      pub(super) remote: Option<&'a Receiver<VolumeState>>,
@@ -31,7 +263,38 @@ index 297d0b3..c402f85 100644
      pub(super) rates: &'a [SampleRate],
      pub(super) modes: &'a [ChannelMode],
      pub(super) follow_rate: bool,
-@@ -272,6 +274,11 @@ impl<'a> Output<'a> {
+@@ -119,6 +123,7 @@ impl<'a> Output<'a> {
+             meter: options
+                 .telemetry
+                 .then(|| Box::new(LevelMeter::new(config.sample_rate))),
++            heard_sound: false,
+             trends,
+             dsp: DspProcessor::new(config.sample_rate, config.crossfeed),
+         };
+@@ -209,7 +214,13 @@ impl<'a> Output<'a> {
+                     driver.resume()?;
+                 }
+                 self.pcm_received(inputs.input);
+-                if let Some(packet) = self.submit(driver, block.samples)? {
++                let packet = self.submit(driver, block.samples)?;
++                if std::mem::take(&mut self.heard_sound)
++                    && let Some(remote) = inputs.remote_control
++                {
++                    remote.heard_sound();
++                }
++                if let Some(packet) = packet {
+                     delay.flush(driver.take_delay_report(), Some(capture), self.report);
+                     if !self.record_sent(packet)? {
+                         if !driver.is_suspended() {
+@@ -252,6 +263,7 @@ impl<'a> Output<'a> {
+         if let Some(meter) = &mut self.meter
+             && let Some(reading) = meter.observe(block)
+         {
++            self.heard_sound |= reading.left_peak_db.max(reading.right_peak_db) > FLOOR_DB;
+             (self.report)(Event::AudioLevel(reading));
+         }
+     }
+@@ -272,6 +284,11 @@ impl<'a> Output<'a> {
              match control {
                  Control::Configure(next) => config = Some(next),
                  Control::PauseAwdl(enabled) => self.set_pause_awdl(enabled),
@@ -43,7 +306,7 @@ index 297d0b3..c402f85 100644
              }
          }
          let next = config?;
-@@ -634,6 +641,7 @@ mod tests {
+@@ -634,6 +651,7 @@ mod tests {
              input: Input::Hal,
              controls: &controls,
              remote: None,
@@ -51,7 +314,7 @@ index 297d0b3..c402f85 100644
              rates: &SampleRate::OPTIONS,
              modes: &ChannelMode::OPTIONS,
              follow_rate: false,
-@@ -919,6 +927,7 @@ mod tests {
+@@ -919,6 +937,7 @@ mod tests {
              input: Input::Hal,
              controls: &controls,
              remote: None,
@@ -59,16 +322,69 @@ index 297d0b3..c402f85 100644
              rates: &SampleRate::OPTIONS,
              modes: &ChannelMode::OPTIONS,
              follow_rate: false,
+diff --git a/src/playback/remote/media_keys.rs b/src/playback/remote/media_keys.rs
+index 508dadc..a7c4f08 100644
+--- a/src/playback/remote/media_keys.rs
++++ b/src/playback/remote/media_keys.rs
+@@ -7,9 +7,11 @@ use objc2::{
+     sel,
+ };
+ use std::sync::LazyLock;
+-use tracing::debug;
++use tracing::info;
+ 
+ // MRCommand values from macOS MediaRemote.framework.
++const MR_PLAY: u32 = 0;
++const MR_PAUSE: u32 = 1;
+ const MR_TOGGLE_PLAY_PAUSE: u32 = 2;
+ const MR_STOP: u32 = 3;
+ const MR_NEXT_TRACK: u32 = 4;
+@@ -49,8 +51,11 @@ fn local_route_controller() -> Option<Retained<NSObject>> {
+     Some(controller)
+ }
+ 
+-pub(super) fn dispatch(key: MediaKey) {
++/// `exact` when the headset follows playback, so its Play and Pause mean what they say.
++pub(super) fn dispatch(key: MediaKey, exact: bool) {
+     let command = match key {
++        MediaKey::Play if exact => MR_PLAY,
++        MediaKey::Pause if exact => MR_PAUSE,
+         // Map both Play and Pause to TogglePlayPause because headsets without
+         // host playback-status notifications often send PLAY on every double-tap.
+         MediaKey::Play | MediaKey::Pause => MR_TOGGLE_PLAY_PAUSE,
+@@ -72,7 +77,7 @@ pub(super) fn dispatch(key: MediaKey) {
+                     completion: None::<&Completion>,
+                 ];
+             }
+-            debug!(?key, command, "Forwarded AVRCP media key");
++            info!(?key, command, "Forwarded AVRCP media key");
+         });
+     });
+ }
 diff --git a/src/playback/remote/mod.rs b/src/playback/remote/mod.rs
-index ca78320..4e0a0fa 100644
+index ca78320..04d94da 100644
 --- a/src/playback/remote/mod.rs
 +++ b/src/playback/remote/mod.rs
-@@ -7,27 +7,56 @@ use crate::{
+@@ -1,33 +1,149 @@
+ mod media_keys;
++mod playback;
+ mod sync;
+ 
+-use self::sync::{VolumeIo, VolumeSession};
++use self::{
++    playback::Playback,
++    sync::{VolumeIo, VolumeSession},
++};
+ use super::VolumeState;
+ use crate::{
      audio::hal::HalVolume,
      bluetooth::{
          Device,
 -        avrcp::{AvrcpEvent, ControlChannel, VolumeCommand},
-+        avrcp::{AvrcpEvent, ControlChannel, MAX_VOLUME, VolumeCommand},
++        avrcp::{
++            AvrcpEvent, ControlChannel, MAX_VOLUME, MediaKey, PlaybackQuery, PlaybackReply,
++            VolumeCommand,
++        },
      },
      stream_wake,
  };
@@ -114,6 +430,85 @@ index ca78320..4e0a0fa 100644
 +    }
 +}
 +
++/// When the stream last carried sound, shared with the AVRCP worker.
++#[derive(Clone, Default)]
++struct Sound(Arc<SoundState>);
++
++#[derive(Default)]
++struct SoundState {
++    last: Mutex<Option<Instant>>,
++    /// Whether the worker already counts the Mac as playing, so sound is no news to it.
++    known: AtomicBool,
++}
++
++impl Sound {
++    fn last(&self) -> Option<Instant> {
++        *self.0.last.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++
++    /// Returns whether the worker should be woken.
++    fn heard(&self) -> bool {
++        *self.0.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
++        !self.0.known.load(Ordering::Acquire)
++    }
++}
++
++/// Tells a headset that asked whether the Mac is playing.
++struct PlaybackSync {
++    sound: Sound,
++    playback: Playback,
++    /// The label of a pending notification request, and the state it was told.
++    subscriber: Option<(u8, bool)>,
++    follows: bool,
++}
++
++impl PlaybackSync {
++    fn new(sound: Sound) -> Self {
++        Self {
++            sound,
++            playback: Playback::default(),
++            subscriber: None,
++            follows: false,
++        }
++    }
++
++    fn deadline(&self) -> Option<Instant> {
++        self.playback.deadline(self.sound.last())
++    }
++
++    fn query(&mut self, label: u8, query: PlaybackQuery) -> PlaybackReply {
++        self.playback.update(self.sound.last(), Instant::now());
++        let playing = self.playback.playing();
++        match query {
++            PlaybackQuery::Subscribe => {
++                if !self.follows {
++                    info!(playing, "Headset follows playback");
++                }
++                self.follows = true;
++                self.subscriber = Some((label, playing));
++                PlaybackReply::Interim(playing)
++            }
++            PlaybackQuery::Status => PlaybackReply::Status(playing),
++        }
++    }
++
++    fn key(&mut self, key: MediaKey) {
++        if self.follows {
++            self.playback.key(key, Instant::now());
++        }
++    }
++
++    /// The notification to send, if the state changed since the headset was told.
++    fn change(&mut self) -> Option<(u8, PlaybackReply)> {
++        self.playback.update(self.sound.last(), Instant::now());
++        let playing = self.playback.playing();
++        self.sound.0.known.store(playing, Ordering::Release);
++        let (label, _) = self.subscriber.take_if(|(_, told)| *told != playing)?;
++        info!(playing, "Told the headset about playback");
++        Some((label, PlaybackReply::Changed(playing)))
++    }
++}
++
 +enum LocalVolume {
 +    Hal(HalVolume),
 +    App(AppVolume),
@@ -122,15 +517,18 @@ index ca78320..4e0a0fa 100644
  pub(super) struct RemoteControl {
      wake: UnixStream,
 +    app_volume: Option<AppVolume>,
++    sound: Sound,
      stopping: Arc<AtomicBool>,
      worker: Option<JoinHandle<()>>,
  }
-@@ -42,33 +71,76 @@ impl RemoteControl {
+@@ -42,33 +158,88 @@ impl RemoteControl {
          events.set_nonblocking(true)?;
          wake.set_nonblocking(true)?;
          let notifier = sync_hal_volume.then(|| wake.try_clone()).transpose()?;
 +        let app_volume = (!sync_hal_volume).then(|| AppVolume(Arc::new(Mutex::new(1.0))));
 +        let worker_volume = app_volume.clone();
++        let sound = Sound::default();
++        let worker_sound = sound.clone();
          let stopping = Arc::new(AtomicBool::new(false));
          let worker_stop = Arc::clone(&stopping);
          let (state_tx, state_rx) = mpsc::channel();
@@ -145,6 +543,7 @@ index ca78320..4e0a0fa 100644
 +                        &events,
 +                        notifier,
 +                        worker_volume,
++                        PlaybackSync::new(worker_sound),
 +                        &state_tx,
 +                        &worker_stop,
 +                    )
@@ -164,12 +563,21 @@ index ca78320..4e0a0fa 100644
              Self {
                  wake,
 +                app_volume,
++                sound,
                  stopping,
                  worker: Some(worker),
              },
              state_rx,
          ))
      }
++
++    /// Notes that the stream carries sound right now.
++    pub(super) fn heard_sound(&self) {
++        if self.sound.heard() {
++            // A full socket already has a wakeup pending.
++            let _ = (&self.wake).write(&[0]);
++        }
++    }
 +
 +    /// Requests a headset volume. The AVRCP worker sends only the newest value.
 +    pub(super) fn set_volume(&self, level: u8) {
@@ -207,7 +615,7 @@ index ca78320..4e0a0fa 100644
  }
  
  impl Drop for RemoteControl {
-@@ -86,7 +158,7 @@ impl Drop for RemoteControl {
+@@ -86,7 +257,7 @@ impl Drop for RemoteControl {
  }
  
  struct HardwareVolume<'a> {
@@ -216,7 +624,7 @@ index ca78320..4e0a0fa 100644
      state_tx: &'a Sender<VolumeState>,
      last_level: Option<u8>,
  }
-@@ -107,11 +179,17 @@ struct VolumePeer<'a, 'state> {
+@@ -107,11 +278,17 @@ struct VolumePeer<'a, 'state> {
  
  impl VolumeIo for VolumePeer<'_, '_> {
      fn scalar(&self) -> io::Result<f32> {
@@ -236,7 +644,7 @@ index ca78320..4e0a0fa 100644
          if committed && self.hardware.last_level != Some(level) {
              self.hardware.last_level = Some(level);
              let _ = self.hardware.state_tx.send(VolumeState::Hardware { level });
-@@ -139,11 +217,11 @@ struct VolumeSync<'a> {
+@@ -139,11 +316,11 @@ struct VolumeSync<'a> {
  impl<'a> VolumeSync<'a> {
      fn start(
          channel: &ControlChannel,
@@ -250,15 +658,16 @@ index ca78320..4e0a0fa 100644
              state_tx,
              last_level: None,
          };
-@@ -170,6 +248,7 @@ fn run(
+@@ -170,6 +347,8 @@ fn run(
      mut channel: ControlChannel,
      mut events: &UnixStream,
      notifier: Option<UnixStream>,
 +    app_volume: Option<AppVolume>,
++    mut playback: PlaybackSync,
      state_tx: &Sender<VolumeState>,
      stopping: &AtomicBool,
  ) -> io::Result<()> {
-@@ -177,8 +256,13 @@ fn run(
+@@ -177,8 +356,13 @@ fn run(
      if stopped() {
          return Ok(());
      }
@@ -274,7 +683,38 @@ index ca78320..4e0a0fa 100644
              .inspect_err(|error| {
                  warn!(%error, "Bluetooth volume sync unavailable");
                  software_volume(state_tx);
-@@ -264,3 +348,19 @@ fn poll_pair(
+@@ -189,6 +373,9 @@ fn run(
+         let timeout = volume
+             .as_ref()
+             .and_then(|sync| sync.session.deadline())
++            .into_iter()
++            .chain(playback.deadline())
++            .min()
+             .map_or(-1, |deadline| {
+                 deadline
+                     .saturating_duration_since(Instant::now())
+@@ -225,10 +412,19 @@ fn run(
+                             sync.handle_reply(&mut hardware.peer(&channel), label, reply)
+                         });
+                     }
+-                    AvrcpEvent::MediaKey(key) => media_keys::dispatch(key),
++                    AvrcpEvent::MediaKey(key) => {
++                        playback.key(key);
++                        media_keys::dispatch(key, playback.follows);
++                    }
++                    AvrcpEvent::PlaybackQuery(label, query) => {
++                        channel.send_playback(label, playback.query(label, query))?;
++                    }
+                 }
+             }
+         }
++        if let Some((label, reply)) = playback.change() {
++            channel.send_playback(label, reply)?;
++        }
+         update_volume(&mut volume, |sync, _| sync.check_deadline(Instant::now()));
+     }
+     Ok(())
+@@ -264,3 +460,47 @@ fn poll_pair(
      }
      Ok((descriptors[0].revents != 0, descriptors[1].revents != 0))
  }
@@ -282,6 +722,34 @@ index ca78320..4e0a0fa 100644
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++
++    #[test]
++    fn a_headset_hears_about_each_change_once() {
++        let sound = Sound::default();
++        let mut sync = PlaybackSync::new(sound.clone());
++        assert_eq!(sync.change(), None);
++        assert_eq!(
++            sync.query(4, PlaybackQuery::Subscribe),
++            PlaybackReply::Interim(false)
++        );
++        assert_eq!(sync.change(), None);
++        assert!(sound.heard());
++        assert_eq!(sync.change(), Some((4, PlaybackReply::Changed(true))));
++        assert!(!sound.heard());
++        assert_eq!(sync.change(), None);
++
++        // Taking the headset off: it sends Pause, then expects to hear about it.
++        assert_eq!(
++            sync.query(5, PlaybackQuery::Subscribe),
++            PlaybackReply::Interim(true)
++        );
++        sync.key(MediaKey::Pause);
++        assert_eq!(sync.change(), Some((5, PlaybackReply::Changed(false))));
++        assert_eq!(
++            sync.query(6, PlaybackQuery::Status),
++            PlaybackReply::Status(false)
++        );
++    }
 +
 +    #[test]
 +    fn a_newer_app_volume_survives_a_headset_reply() {
@@ -292,6 +760,114 @@ index ca78320..4e0a0fa 100644
 +        assert_eq!(volume.get(), 0.5);
 +        assert!(volume.commit(0.5, MAX_VOLUME));
 +        assert_eq!(volume.get(), 1.0);
++    }
++}
+diff --git a/src/playback/remote/playback.rs b/src/playback/remote/playback.rs
+new file mode 100644
+index 0000000..48a9b10
+--- /dev/null
++++ b/src/playback/remote/playback.rs
+@@ -0,0 +1,102 @@
++use crate::bluetooth::avrcp::MediaKey;
++use std::time::{Duration, Instant};
++
++/// Silence this long counts as paused. Shorter gaps, such as between tracks, do not.
++const QUIET: Duration = Duration::from_secs(3);
++/// How long to trust a media key before going by the sound again. Longer than `QUIET`,
++/// so sound from just before a pause cannot undo it.
++const KEY_HOLD: Duration = Duration::from_secs(5);
++
++/// Whether the Mac is playing, judged by its sound and by the headset's own keys.
++#[derive(Default)]
++pub(super) struct Playback {
++    playing: bool,
++    held_until: Option<Instant>,
++}
++
++impl Playback {
++    pub(super) fn playing(&self) -> bool {
++        self.playing
++    }
++
++    pub(super) fn key(&mut self, key: MediaKey, now: Instant) {
++        self.playing = match key {
++            MediaKey::Play => true,
++            MediaKey::Pause | MediaKey::Stop => false,
++            MediaKey::Next | MediaKey::Previous => return,
++        };
++        self.held_until = Some(now + KEY_HOLD);
++    }
++
++    pub(super) fn update(&mut self, last_sound: Option<Instant>, now: Instant) {
++        if self.held_until.is_some_and(|until| now < until) {
++            return;
++        }
++        self.held_until = None;
++        self.playing = last_sound.is_some_and(|heard| now.saturating_duration_since(heard) < QUIET);
++    }
++
++    /// When `update` could next change the answer without new sound.
++    pub(super) fn deadline(&self, last_sound: Option<Instant>) -> Option<Instant> {
++        self.held_until.or_else(|| {
++            last_sound
++                .filter(|_| self.playing)
++                .map(|heard| heard + QUIET)
++        })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn follows_the_sound_but_not_short_gaps() {
++        let start = Instant::now();
++        let mut playback = Playback::default();
++        playback.update(None, start);
++        assert!(!playback.playing());
++        assert_eq!(playback.deadline(None), None);
++
++        playback.update(Some(start), start);
++        assert!(playback.playing());
++        assert_eq!(playback.deadline(Some(start)), Some(start + QUIET));
++        playback.update(Some(start), start + QUIET - Duration::from_millis(1));
++        assert!(playback.playing());
++        playback.update(Some(start), start + QUIET);
++        assert!(!playback.playing());
++        assert_eq!(playback.deadline(Some(start)), None);
++    }
++
++    #[test]
++    fn a_pause_key_wins_over_sound_from_just_before_it() {
++        let start = Instant::now();
++        let mut playback = Playback::default();
++        playback.update(Some(start), start);
++        playback.key(MediaKey::Pause, start);
++        let faded = Some(start + Duration::from_millis(400));
++        playback.update(faded, start + Duration::from_secs(1));
++        assert!(!playback.playing());
++        assert_eq!(playback.deadline(faded), Some(start + KEY_HOLD));
++        playback.update(faded, start + KEY_HOLD);
++        assert!(!playback.playing());
++
++        // A player that ignored the key is still heard, so the headset learns the truth.
++        playback.key(MediaKey::Pause, start);
++        playback.update(Some(start + KEY_HOLD), start + KEY_HOLD);
++        assert!(playback.playing());
++    }
++
++    #[test]
++    fn skipping_a_track_does_not_change_the_state() {
++        let now = Instant::now();
++        let mut playback = Playback::default();
++        playback.update(Some(now), now);
++        playback.key(MediaKey::Next, now);
++        assert!(playback.playing());
++        playback.key(MediaKey::Stop, now);
++        assert!(!playback.playing());
++        playback.key(MediaKey::Play, now);
++        assert!(playback.playing());
 +    }
 +}
 diff --git a/src/playback/system.rs b/src/playback/system.rs

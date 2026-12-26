@@ -1,3 +1,11 @@
+# SqueezDAC 0.9.3 beta
+
+- Headphones that pause when you take them off now do that with LDAC on too, and play again when you put them back on.
+- The headphones are now told when music is playing. Before, some could think they weren't in use and turn themselves
+  off while you were listening.
+- If the headphones drop out while music is playing, it picks back up once they reconnect.
+- The speaker icons sit the same distance from the volume bar as in the Mac's Sound menu.
+
 # SqueezDAC 0.9.2 beta
 
 - New look: the menu uses Liquid Glass and the current macOS controls. Liquid Glass needs macOS 26 or later.
