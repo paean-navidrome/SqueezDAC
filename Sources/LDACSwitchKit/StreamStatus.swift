@@ -130,7 +130,7 @@ public struct StreamStatus: Equatable, Sendable {
         guard let error, !error.isEmpty else { return "LDAC stopped unexpectedly. Try turning it on again." }
         let text = error.lowercased()
         if text.contains("bluetooth classic is unavailable") || text.contains("allow bluetooth access") {
-            return "Allow Bluetooth for SqueezDAC in Privacy & Security settings."
+            return "Allow Bluetooth for SqueezeJam in Privacy & Security settings."
         }
         if text.contains("powered off") { return "Bluetooth is turned off." }
         if text.contains("ldac") { return "These headphones aren't offering LDAC. (\(error))" }

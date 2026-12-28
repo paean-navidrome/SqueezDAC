@@ -1,9 +1,9 @@
-# SqueezDAC
+# SqueezeJam
 
-LDAC for your Mac. SqueezDAC is a free menu bar app that plays your Mac's sound on LDAC headphones, using the
+LDAC for your Mac. SqueezeJam is a free menu bar app that plays your Mac's sound on LDAC headphones, using the
 Bluetooth that's already built in. No dongle and no audio driver.
 
-![SqueezDAC's menu, in dark and light mode](docs/menu.png)
+![SqueezeJam's menu, in dark and light mode](docs/menu.png)
 
 - Turn LDAC on and off from the menu bar
 - See the live bitrate, up to 990 kbps, or hide it for a simpler menu
@@ -22,9 +22,9 @@ Bluetooth that's already built in. No dongle and no audio driver.
 
 ## Install
 
-1. Download the zip from the Releases page, open it, and move SqueezDAC to your Applications folder.
+1. Download the zip from the Releases page, open it, and move SqueezeJam to your Applications folder.
 2. Open it. This beta isn't notarized by Apple, so macOS will block it the first time.
-3. Go to **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to SqueezDAC.
+3. Go to **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to SqueezeJam.
    Only do this if you downloaded it from this project.
 4. Click the sound wave in your menu bar and turn LDAC on. Allow **Bluetooth** and **System Audio Recording** when
    macOS asks. The second one is how the app gets your Mac's sound. Nothing is recorded, saved or sent anywhere
@@ -42,7 +42,7 @@ Bluetooth that's already built in. No dongle and no audio driver.
 
 - **It can't reach the headphones:** turn them off and on, wait for them to connect to your Mac, and try again.
   Disconnect them from your phone too.
-- **It connects but there's no sound:** check SqueezDAC under System Audio Recording in Privacy & Security.
+- **It connects but there's no sound:** check SqueezeJam under System Audio Recording in Privacy & Security.
 - **It keeps dropping out:** choose Balanced or Stable, or move closer to your Mac.
 
 To remove the app, untick **Open at login**, quit it, and move it to the Trash.
@@ -57,14 +57,15 @@ The log can include your headphones' Bluetooth address. Remove it before you pos
 
 You need Xcode and Rust (`brew install rust`).
 
-    ./build.sh      # creates build/SqueezDAC.app
+    ./build.sh      # creates build/SqueezeJam.app
     ./package.sh    # also creates the zip for a release, in release/
     swift test
 
 `build.sh` downloads btpipe at a fixed version, applies `btpipe/volume.patch` and builds it. Set `SIGN_ID` to a
-code-signing identity to sign with it. The app was first called LDAC Switch, and the code and log names still say so.
+code-signing identity to sign with it. The app was called LDAC Switch and then SqueezDAC, and the code and log names
+still say LDAC Switch.
 
 ## License
 
-[Apache License 2.0](LICENSE). SqueezDAC is built on btpipe and libldac; see [CREDITS](CREDITS.md).
+[Apache License 2.0](LICENSE). SqueezeJam is built on btpipe and libldac; see [CREDITS](CREDITS.md).
 LDAC is a trademark of Sony Corporation. This project is not affiliated with Sony or Apple.

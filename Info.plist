@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>local.ldacswitch</string>
-    <key>CFBundleName</key><string>SqueezDAC</string>
+    <key>CFBundleName</key><string>SqueezeJam</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleDisplayName</key><string>SqueezDAC</string>
+    <key>CFBundleDisplayName</key><string>SqueezeJam</string>
     <key>CFBundleExecutable</key><string>LDACSwitch</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.9.5</string>
@@ -13,8 +13,8 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>SqueezDAC connects to your headphones and sends them audio over LDAC.</string>
+    <string>SqueezeJam connects to your headphones and sends them audio over LDAC.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>SqueezDAC sends the sound playing on your Mac to your headphones. Nothing is recorded or saved.</string>
+    <string>SqueezeJam sends the sound playing on your Mac to your headphones. Nothing is recorded or saved.</string>
 </dict>
 </plist>

@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         button.image = image
         button.title = title
-        button.setAccessibilityLabel("SqueezDAC, \(status.isOn ? "on" : "off")")
+        button.setAccessibilityLabel("SqueezeJam, \(status.isOn ? "on" : "off")")
     }
 
     // Give the headphones back to macOS before quitting.

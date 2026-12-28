@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)
-APP=build/SqueezDAC.app
-ZIP="SqueezDAC-$VERSION-beta.zip"
+APP=build/SqueezeJam.app
+ZIP="SqueezeJam-$VERSION-beta.zip"
 # A release must not contain this Mac's user name or home folder.
 if grep -rqaF "$HOME" "$APP"; then echo "error: the app contains the path of your home folder" >&2; exit 1; fi
 mkdir -p release

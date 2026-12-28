@@ -59,7 +59,7 @@ final class Controller: ObservableObject {
         headphonesGone = false
         Task {
             guard await bluetooth.requestAccess() else {
-                return fail("Allow Bluetooth for SqueezDAC in Privacy & Security settings.")
+                return fail("Allow Bluetooth for SqueezeJam in Privacy & Security settings.")
             }
             refreshHeadphones()
             // Players pause when the headphones disconnect for the switch, so note whether one was playing.

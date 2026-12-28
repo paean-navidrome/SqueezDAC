@@ -16,7 +16,7 @@ enum SoundCheck {
 
     private static func listen(_ seconds: Double) -> Bool {
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
-        description.name = "SqueezDAC sound check"
+        description.name = "SqueezeJam sound check"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         var tap = AudioObjectID(kAudioObjectUnknown)
@@ -24,7 +24,7 @@ enum SoundCheck {
         defer { AudioHardwareDestroyProcessTap(tap) }
 
         let settings: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "SqueezDAC sound check",
+            kAudioAggregateDeviceNameKey: "SqueezeJam sound check",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],

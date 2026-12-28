@@ -1,5 +1,7 @@
-# SqueezDAC 0.9.5 beta
+# SqueezeJam 0.9.5 beta
 
+- New name, icon and color: SqueezDAC is now SqueezeJam, in grape. Your settings carry over. To update,
+  quit SqueezDAC and move it to the Trash before you open SqueezeJam.
 - Fixed: turning LDAC on and off again without turning the headphones on still showed an error.
 - The Mac's sound comes back within a few seconds when that happens, instead of staying muted for about 25.
 - Messages in the menu use the normal text color instead of red.

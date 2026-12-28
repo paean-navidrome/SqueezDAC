@@ -10,6 +10,8 @@ public struct Headphones: Identifiable, Hashable, Sendable {
 public struct PanelView: View {
     /// How long the panel takes to change size when parts of it come and go.
     static let resizeDuration = 0.28
+    /// Grape, a little lighter than the bottle in the app icon.
+    static let grape = Color(.sRGB, red: 0xAA / 255, green: 0x70 / 255, blue: 0xF5 / 255)
 
     let status: StreamStatus
     let headphones: [Headphones]
@@ -58,6 +60,7 @@ public struct PanelView: View {
         }
         .padding(16)
         .frame(width: 300)
+        .tint(Self.grape)
         .modifier(PanelBackground())
         .animation(reduceMotion ? nil : .easeInOut(duration: Self.resizeDuration), value: parts)
     }
@@ -142,7 +145,7 @@ public struct PanelView: View {
 
     private var audioAccessHint: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Only silence so far. If something is playing, allow SqueezDAC to record system audio.")
+            Text("Only silence so far. If something is playing, allow SqueezeJam to record system audio.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Button("Open Privacy Settings", action: openAudioSettings)
         }
@@ -156,7 +159,7 @@ public struct PanelView: View {
             Button("Quit", action: quit)
                 .buttonStyle(.plain)
                 .keyboardShortcut("q")
-                .accessibilityLabel("Quit SqueezDAC")
+                .accessibilityLabel("Quit SqueezeJam")
         }
         .font(.subheadline).foregroundStyle(.secondary)
         .lineLimit(1)

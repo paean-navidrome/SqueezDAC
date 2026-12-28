@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "SqueezDAC.app" with btpipe inside. Set SIGN_ID to a code-signing identity to
+# Builds "SqueezeJam.app" with btpipe inside. Set SIGN_ID to a code-signing identity to
 # keep macOS permissions between rebuilds; the default signature makes macOS ask again.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,7 +11,7 @@ SDK=$(xcrun --show-sdk-version)
 swift build -c release --product LDACSwitch \
     -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$SDK"
 vtool -show-build .build/release/LDACSwitch | grep -q "sdk $SDK" || { echo "The app isn't marked as built with macOS SDK $SDK" >&2; exit 1; }
-APP="build/SqueezDAC.app"
+APP="build/SqueezeJam.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/"{MacOS,Helpers,Resources}
 cp .build/release/LDACSwitch "$APP/Contents/MacOS/"

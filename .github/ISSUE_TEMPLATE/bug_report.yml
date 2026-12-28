@@ -1,5 +1,5 @@
 name: Something isn't working
-description: Report a problem with SqueezDAC
+description: Report a problem with SqueezeJam
 labels: [bug]
 body:
   - type: textarea
