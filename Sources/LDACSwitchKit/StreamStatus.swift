@@ -112,6 +112,11 @@ public struct StreamStatus: Equatable, Sendable {
         if volume != nil { volume = min(127, max(0, level)) }
     }
 
+    /// Whether the headphones are off or away: they dropped out, or never connected in the first place.
+    public func headphonesAreGone(wereConnected: Bool) -> Bool {
+        phase == .reconnecting || phase == .starting && !wereConnected
+    }
+
     /// What to tell the user once LDAC is off, or nil if all is well. Headphones that were already
     /// gone, such as turned off, aren't expected back.
     public static func switchOffProblem(_ problem: String?, reconnected: Bool, wereGone: Bool) -> String? {

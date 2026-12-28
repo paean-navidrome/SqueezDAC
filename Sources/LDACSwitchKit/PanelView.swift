@@ -45,7 +45,7 @@ public struct PanelView: View {
             header
             if let failure {
                 Text(failure)
-                    .font(.callout).foregroundStyle(.red)
+                    .font(.callout).foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if status.isOn {

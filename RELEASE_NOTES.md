@@ -1,3 +1,9 @@
+# SqueezDAC 0.9.5 beta
+
+- Fixed: turning LDAC on and off again without turning the headphones on still showed an error.
+- The Mac's sound comes back within a few seconds when that happens, instead of staying muted for about 25.
+- Messages in the menu use the normal text color instead of red.
+
 # SqueezDAC 0.9.4 beta
 
 - Fixed: turning LDAC off when the headphones were already off showed an error, although nothing was wrong.

@@ -85,6 +85,17 @@ final class StatusTests: XCTestCase {
         XCTAssertTrue(status.heardSinceConnecting)
     }
 
+    func testKnowsWhenTheHeadphonesAreGone() {
+        var status = StreamStatus()
+        status.begin()
+        XCTAssertTrue(status.headphonesAreGone(wereConnected: false), "never turned on")
+        XCTAssertFalse(status.headphonesAreGone(wereConnected: true), "still switching over")
+        status = streaming()
+        XCTAssertFalse(status.headphonesAreGone(wereConnected: false), "turned on after LDAC was")
+        status.apply(.reconnecting(reason: "gone"))
+        XCTAssertTrue(status.headphonesAreGone(wereConnected: true), "dropped out")
+    }
+
     func testHeadphonesThatWereOffAreNotAProblem() {
         func problem(_ problem: String? = nil, reconnected: Bool, wereGone: Bool) -> String? {
             StreamStatus.switchOffProblem(problem, reconnected: reconnected, wereGone: wereGone)

@@ -30,7 +30,9 @@ final class Controller: ObservableObject {
     private var previousOutput: String?
     private var giveUp: Task<Void, Never>?
     private var stopReason: String?
-    /// Whether the headphones had already dropped out when LDAC was turned off.
+    /// Whether the headphones were with the Mac when LDAC was turned on.
+    private var wereConnected = false
+    /// Whether the headphones were already gone when LDAC was turned off.
     private var headphonesGone = false
 
     init() {
@@ -67,6 +69,7 @@ final class Controller: ObservableObject {
             guard let selection else { return fail("Pair your headphones with this Mac first.") }
             shouldResume = wasPlaying
             log.notice("sound was playing before the switch: \(wasPlaying)")
+            wereConnected = bluetooth.isConnected(selection)
             previousOutput = AudioOutputs.defaultUID
             speakers.engage(headset: selection)
             do {
@@ -83,7 +86,7 @@ final class Controller: ObservableObject {
     func stop() {
         guard status.isOn else { return }
         guard let worker else { status.phase = .off; return }
-        headphonesGone = status.phase == .reconnecting
+        headphonesGone = status.headphonesAreGone(wereConnected: wereConnected)
         status.phase = .restoring
         volumeKeys.release()
         speakers.engage(headset: selection ?? "")
@@ -178,7 +181,11 @@ final class Controller: ObservableObject {
     private func restore(_ problem: String?) async {
         guard let selection else { return }
         try? await Task.sleep(for: .seconds(1))
-        let result = await bluetooth.reconnect(selection, attempts: problem == nil && !headphonesGone ? 3 : 1)
+        var result = Bluetooth.AudioDeviceIDResult.notFound
+        // Headphones that were never there have nothing to go back to, and trying keeps the Mac muted.
+        if !headphonesGone || wereConnected || bluetooth.isConnected(selection) {
+            result = await bluetooth.reconnect(selection, attempts: problem == nil && !headphonesGone ? 3 : 1)
+        }
         // macOS may pick an output itself when the headphones appear. Let it settle first.
         try? await Task.sleep(for: .seconds(1))
         if case .ready(let headset) = result {

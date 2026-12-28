@@ -34,6 +34,10 @@ final class Bluetooth: NSObject, CBCentralManagerDelegate {
         device.addressString?.lowercased().replacingOccurrences(of: ":", with: "-")
     }
 
+    func isConnected(_ wanted: String) -> Bool {
+        devices.first { address($0) == wanted }?.isConnected() ?? false
+    }
+
     /// Connects the way the Bluetooth menu does, and waits until macOS lists the headphones as an output.
     func reconnect(_ wanted: String, attempts: Int) async -> AudioDeviceIDResult {
         guard let device = devices.first(where: { address($0) == wanted }) else { return .notFound }
