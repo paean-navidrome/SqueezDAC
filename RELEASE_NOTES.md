@@ -1,3 +1,8 @@
+# SqueezeJam 0.9.6 beta
+
+- The menu hangs at the same height as other menus, instead of a little lower, and lines up with its icon.
+- Fixed: on macOS 27, the icon wasn't highlighted while the menu was open.
+
 # SqueezeJam 0.9.5 beta
 
 - New name, icon and color: SqueezDAC is now SqueezeJam, in grape. Your settings carry over. To update,

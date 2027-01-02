@@ -35,8 +35,10 @@ final class MenuBarPanel: NSObject {
     /// The visible part of the panel, on the screen.
     var frame: NSRect { panel.convertToScreen(panel.visibleArea) }
 
-    /// Space between the menu bar and the panel.
-    private static let gap: CGFloat = 4
+    /// Space between the menu bar and the panel, the same as for a menu.
+    private static let gap: CGFloat = 1
+    /// How far the panel starts to the left of the icon, the same as for a menu.
+    private static let overhang: CGFloat = 5
     /// Room beside and below the panel for its shadow.
     private static let shadowRoom: CGFloat = 40
     /// Taller than the panel ever gets.
@@ -68,9 +70,14 @@ final class MenuBarPanel: NSObject {
         panel.onEscape = { [weak self] in self?.close() }
         panel.onClickBeside = { [weak self] in self?.close() }
 
-        item.button?.target = self
-        item.button?.action = #selector(toggle)
-        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        if #available(macOS 27, *) {
+            // The menu bar says when to open and close, and keeps the icon highlighted in between.
+            item.expandedInterfaceDelegate = self
+        } else {
+            item.button?.target = self
+            item.button?.action = #selector(toggle)
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        }
 
         // The menu bar may have moved to another display or changed height.
         NotificationCenter.default.addObserver(self, selector: #selector(close),
@@ -81,6 +88,7 @@ final class MenuBarPanel: NSObject {
         }
     }
 
+    /// Before macOS 27, the icon is a plain button and its highlight is up to us.
     @objc private func toggle() {
         if isOpen {
             close()
@@ -106,8 +114,9 @@ final class MenuBarPanel: NSObject {
     func clickedElsewhere() {
         let point = pointer()
         if let icon = item.button?.window?.frame {
-            // A pointer pushed against the top of the screen is just past the icon's frame.
-            let onIcon = point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.minY
+            // A pointer pushed against the top of the screen is just past the icon's frame, and the
+            // highlight is a little wider than it.
+            let onIcon = point.x >= icon.minX - 3 && point.x <= icon.maxX + 3 && point.y >= icon.minY
             if onIcon { return }
         }
         closingClick = (point, ProcessInfo.processInfo.systemUptime)
@@ -122,8 +131,13 @@ final class MenuBarPanel: NSObject {
     }
 
     @objc func close() {
-        hide()
-        item.button?.highlight(false)
+        if #available(macOS 27, *) {
+            // The menu bar answers by calling `statusItemDidEndExpandedInterfaceSession`.
+            item.expandedInterfaceSession?.cancel()
+        } else {
+            hide()
+            item.button?.highlight(false)
+        }
     }
 
     private func show() {
@@ -169,10 +183,21 @@ final class MenuBarPanel: NSObject {
     private func place() {
         guard let icon = item.button?.window?.frame, let screen = item.button?.window?.screen ?? .main else { return }
         let area = screen.visibleFrame.insetBy(dx: 8, dy: 0)
-        let x = max(area.minX, min(icon.minX, area.maxX - contentSize.width))
+        let x = max(area.minX, min(icon.minX - Self.overhang, area.maxX - contentSize.width))
         // The window reaches up to the menu bar, and its content starts a little below that.
         panel.setFrame(NSRect(x: x - Self.shadowRoom, y: icon.minY - Self.windowHeight,
                               width: contentSize.width + 2 * Self.shadowRoom, height: Self.windowHeight), display: true)
         updateVisibleArea()
+    }
+}
+
+@available(macOS 27, *)
+extension MenuBarPanel: @preconcurrency NSStatusItemExpandedInterfaceDelegate {
+    func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
+        show()
+    }
+
+    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        hide()
     }
 }

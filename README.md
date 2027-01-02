@@ -55,7 +55,7 @@ The log can include your headphones' Bluetooth address. Remove it before you pos
 
 ## Build it yourself
 
-You need Xcode and Rust (`brew install rust`).
+You need Xcode 27 and Rust (`brew install rust`).
 
     ./build.sh      # creates build/SqueezeJam.app
     ./package.sh    # also creates the zip for a release, in release/
