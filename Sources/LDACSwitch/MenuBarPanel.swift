@@ -109,15 +109,16 @@ final class MenuBarPanel: NSObject {
 
     private func updateHighlight() { item.button?.highlight(isOpen) }
 
-    /// macOS reports a click on the icon twice: first as a click in another app, because the menu bar
-    /// isn't part of this one, and then to the button.
+    /// The menu bar isn't part of this app, so a click on the icon arrives here too. Before macOS 27 the
+    /// button gets it as well, and closes the panel. Since then, this is the only sign of it while the
+    /// panel is open.
     func clickedElsewhere() {
         let point = pointer()
         if let icon = item.button?.window?.frame {
             // A pointer pushed against the top of the screen is just past the icon's frame, and the
             // highlight is a little wider than it.
             let onIcon = point.x >= icon.minX - 3 && point.x <= icon.maxX + 3 && point.y >= icon.minY
-            if onIcon { return }
+            if #unavailable(macOS 27), onIcon { return }
         }
         closingClick = (point, ProcessInfo.processInfo.systemUptime)
         close()

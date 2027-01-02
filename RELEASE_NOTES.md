@@ -1,3 +1,7 @@
+# SqueezeJam 0.9.7 beta
+
+- Fixed: on macOS 27, clicking the menu bar icon again didn't close the menu in 0.9.6.
+
 # SqueezeJam 0.9.6 beta
 
 - The menu hangs at the same height as other menus, instead of a little lower, and lines up with its icon.
